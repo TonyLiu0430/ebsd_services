@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "nuxt dev",
     "build": "nuxt build",
+    "generate:desktop": "nuxt generate",
     "preview": "nuxt preview",
     "test": "node --test ../shared/charts/tests/*.test.mjs tests/*.test.mjs"
   },

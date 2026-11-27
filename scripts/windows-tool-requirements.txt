@@ -1,0 +1,6 @@
+# Build-time tools only; application dependencies stay in py_backend/uv.lock.
+uv==0.13.7
+cmake==3.31.6
+ninja==1.13.2
+aqtinstall==3.3.0
+pefile==2024.8.26

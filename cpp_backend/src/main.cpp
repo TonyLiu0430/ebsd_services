@@ -2,6 +2,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -212,6 +213,9 @@ bool parse_include_scale_bar(const httplib::Request& req) {
 
 int main() {
     httplib::Server svr;
+    svr.Get("/health", [](const httplib::Request&, httplib::Response& res) {
+        res.set_content(R"({"status":"ok","service":"ebsd-cpp"})", "application/json");
+    });
 
     auto register_texture_figure_api = [&svr](
         const std::string& route,
@@ -492,8 +496,26 @@ int main() {
         res.set_content(buffer, "image/png");
     });
 
-    std::cout << "Server is running" << std::endl;
-    svr.listen("0.0.0.0", 8080);
+    const char* host_env = std::getenv("EBSD_HTTP_HOST");
+    const char* port_env = std::getenv("EBSD_HTTP_PORT");
+    const std::string host = host_env ? host_env : "0.0.0.0";
+    int port = 8080;
+    try {
+        if(port_env) {
+            const std::string raw(port_env);
+            std::size_t parsed = 0;
+            port = std::stoi(raw, &parsed);
+            if(parsed != raw.size() || port < 1 || port > 65535) throw std::invalid_argument("port");
+        }
+    } catch(...) {
+        std::cerr << "EBSD_HTTP_PORT must be an integer between 1 and 65535\n";
+        return 1;
+    }
+    std::cout << "Server listening on " << host << ':' << port << std::endl;
+    if(!svr.listen(host, port)) {
+        std::cerr << "Failed to bind C++ service\n";
+        return 1;
+    }
 
 
 }

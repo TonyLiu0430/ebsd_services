@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 
 from fastapi import HTTPException
 
-from app.analysis.figures import RawRgbMap
+from app.analysis.image_types import RawRgbMap
 from app.db.store import UserEbsdPair
 
 

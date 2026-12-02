@@ -5,6 +5,7 @@ files, virtualenv launcher or absolute development paths enter the payload.
 """
 
 import argparse
+import base64
 import hashlib
 import io
 import json
@@ -14,6 +15,7 @@ import shutil
 import subprocess
 import time
 import tarfile
+import urllib.error
 import urllib.request
 from datetime import date
 from pathlib import Path
@@ -99,8 +101,21 @@ def fetch(url, destination):
         download_url, _, archive_member = url.partition("#")
         print("Fetching runtime notice:", destination.name, flush=True)
         request = urllib.request.Request(download_url, headers={"User-Agent": "EBSD-Studio-Packager"})
-        with urllib.request.urlopen(request, timeout=45) as response:
-            content = response.read()
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(request, timeout=45) as response:
+                    content = response.read()
+                break
+            except (urllib.error.URLError, TimeoutError) as error:
+                if (isinstance(error, urllib.error.HTTPError)
+                        and error.code not in {408, 429, 500, 502, 503, 504}) or attempt == 3:
+                    raise
+                delay = 2 ** (attempt + 1)
+                print(f"Retrying runtime notice {destination.name} in {delay}s: {error}", flush=True)
+                time.sleep(delay)
+        if download_url.startswith("https://chromium.googlesource.com/") and "format=TEXT" in download_url:
+            # Gitiles serves raw files as base64 with format=TEXT.
+            content = base64.b64decode(content)
         if archive_member:
             with tarfile.open(fileobj=io.BytesIO(content), mode="r:gz") as archive:
                 content = archive.extractfile(archive_member).read()
@@ -251,7 +266,7 @@ def finish_package(stage, args, info):
         "Cairo-COPYING.txt": "https://gitlab.freedesktop.org/cairo/cairo/-/raw/1.18.2/COPYING",
         "LGPL-2.1.txt": "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-14.2.0/COPYING.LIB",
         "GCC-Runtime-Exception.txt": "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-14.2.0/COPYING.RUNTIME",
-        "Chromium-LICENSE.txt": "https://raw.githubusercontent.com/chromium/chromium/122.0.6261.171/LICENSE",
+        "Chromium-LICENSE.txt": "https://chromium.googlesource.com/chromium/src/+/122.0.6261.171/LICENSE?format=TEXT",
         "Qt-WebEngine-third-party.html": "https://doc.qt.io/qt-6.8/qtwebengine-licensing.html",
         "Pixman-COPYING.txt": "https://gitlab.freedesktop.org/pixman/pixman/-/raw/pixman-0.44.0/COPYING",
         "Fontconfig-COPYING.txt": "https://gitlab.freedesktop.org/fontconfig/fontconfig/-/raw/2.15.0/COPYING",

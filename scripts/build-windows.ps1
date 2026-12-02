@@ -37,13 +37,34 @@ if (-not $env:PKG_CONFIG) {
     if (-not (Test-Path -LiteralPath $PkgExe)) {
         New-Item -ItemType Directory -Force -Path $PkgRoot | Out-Null
         $PkgArchive = Join-Path $PkgRoot 'pkgconf-2.3.0.pkg.tar.zst'
-        Invoke-WebRequest -UseBasicParsing -Uri 'https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-pkgconf-1~2.3.0-1-any.pkg.tar.zst' -OutFile $PkgArchive
         $ExpectedHash = '5373f050060678166968e09a4dd8ad30324c5dc37842c3517ebc9eb7be7e09d37d2873ff9dc4831c283556b68a0776f06fa6f91d799020b04282b4a3f378a2c4'
-        if ((Get-FileHash -LiteralPath $PkgArchive -Algorithm SHA512).Hash.ToLowerInvariant() -ne $ExpectedHash) {
-            throw 'pkgconf archive SHA512 does not match the pinned vcpkg manifest.'
+        # The geo redirector can select a mirror with an interactive bot check.
+        # Use fixed mirrors and verify every response before extracting it.
+        $PkgMirrors = @(
+            'https://repo.msys2.org/mingw/mingw64',
+            'https://mirror.umd.edu/msys2/mingw/mingw64',
+            'https://mirror.accum.se/mirror/msys2.org/mingw/mingw64'
+        )
+        $PkgVerified = $false
+        foreach ($PkgMirror in $PkgMirrors) {
+            try {
+                Write-Host "Downloading pinned pkgconf from $PkgMirror"
+                Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri "$PkgMirror/mingw-w64-x86_64-pkgconf-1~2.3.0-1-any.pkg.tar.zst" -OutFile $PkgArchive
+                if ((Get-FileHash -LiteralPath $PkgArchive -Algorithm SHA512).Hash.ToLowerInvariant() -ne $ExpectedHash) {
+                    throw 'pkgconf archive SHA512 does not match the pinned vcpkg manifest.'
+                }
+                $PkgVerified = $true
+                break
+            } catch {
+                Write-Warning "Failed to obtain a SHA512-verified pkgconf archive from $PkgMirror; trying the next source."
+            }
+        }
+        if (-not $PkgVerified) {
+            throw 'All pkgconf mirrors failed or returned an archive with the wrong SHA512.'
         }
         Push-Location $PkgRoot
         try { Invoke-Checked $Cmake @('-E', 'tar', 'xf', $PkgArchive) } finally { Pop-Location }
+        if (-not (Test-Path -LiteralPath $PkgExe)) { throw 'The verified pkgconf archive did not contain pkg-config.exe.' }
     }
     $env:PKG_CONFIG = $PkgExe
 }

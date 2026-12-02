@@ -32,6 +32,16 @@ Python 使用 `python39._pth` 限制載入路徑，只讀取安裝目錄內的�
 
 ## 封裝
 
+### GitHub Actions 自動建置
+
+推送或合併到 `main` 後，[Build Windows installer](../.github/workflows/build-windows-installer.yml) 會在 Windows x64 runner 自動建置 C++ 後端、桌面前端、Qt 主程式及完整離線安裝包。也可以在 GitHub 的 **Actions → Build Windows installer → Run workflow** 手動觸發。
+
+建置成功後，開啟該次執行的 **Artifacts → EBSD-Studio-windows-x64**，下載並解壓縮，即可取得 `EBSD-Studio-0.1.0-win-x64-Setup.exe`、對應的 `.sha256` 與 `package-build.json`。Artifacts 保留 30 天；每次執行的摘要會列出來源 commit、安裝包 SHA256 和原生相依檢查數量。
+
+CI 會建立隔離工具環境，安裝固定版本的 Qt、Node、vcpkg 和提供 Cairo 的 Inkscape，並自動尋找 runner 的 Visual Studio 2022 x64 CRT。Python 與前端套件沿用現有 lockfile；Qt SDK 與 C++ 相依二進位會快取。此流程不需要額外設定 secrets，既有 ARM64 Docker 建置／部署流程會繼續獨立執行。
+
+### 本機封裝
+
 維護者可執行：
 
 ```powershell

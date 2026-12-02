@@ -15,13 +15,26 @@ import subprocess
 import time
 import tarfile
 import urllib.request
+from datetime import date
 from pathlib import Path
 
 import pefile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.0"
 NSIS_SHA256 = "c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1"
+
+
+def calver_version(value):
+    if not re.fullmatch(r"\d{4}\.\d{2}\.\d{2}\.\d{1,5}", value):
+        raise argparse.ArgumentTypeError("Expected Asia/Taipei CalVer YYYY.MM.DD.BUILD")
+    year, month, day, build = map(int, value.split("."))
+    try:
+        date(year, month, day)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+    if build > 65535:
+        raise argparse.ArgumentTypeError("BUILD must be at most 65535 for Windows version resources")
+    return value
 
 
 def run(arguments, **kwargs):
@@ -131,6 +144,7 @@ def nsis_escape(value):
 def main():
     global python_base
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", required=True, type=calver_version, help="Asia/Taipei CalVer YYYY.MM.DD.BUILD")
     parser.add_argument("--desktop-exe", type=Path, default=ROOT / "desktop/build/package/Release/ebsd_desktop.exe")
     parser.add_argument("--qt", type=Path, default=ROOT / ".tools/Qt/6.8.3/msvc2022_64")
     parser.add_argument("--cairo", type=Path, default=Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Inkscape/bin")
@@ -259,10 +273,10 @@ def finish_package(stage, args, info):
 
     print("Auditing every shipped native binary…", flush=True)
     pe_audit = audit(stage)
-    (stage / "ebsd-package.ini").write_text("[Product]\nId=EBSD-Studio-Desktop-7B592E71\nVersion=" + VERSION + "\n", encoding="ascii")
+    (stage / "ebsd-package.ini").write_text("[Product]\nId=EBSD-Studio-Desktop-7B592E71\nVersion=" + args.version + "\n", encoding="ascii")
     entries = [{"path": path.relative_to(stage).as_posix(), "size": path.stat().st_size, "sha256": sha256(path)}
                for path in sorted(stage.rglob("*")) if path.is_file() and path != stage / "runtime/manifest.json"]
-    manifest = {"version": VERSION, "architecture": "windows-x64", "python": info["version"],
+    manifest = {"version": args.version, "architecture": "windows-x64", "python": info["version"],
                 "node": node_version, "qt": "6.8.3", "cairo_dlls": cairo_dlls,
                 "pe_audit": pe_audit, "files": entries}
     (stage / "runtime/manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
@@ -274,16 +288,16 @@ def finish_package(stage, args, info):
     if args.stage_only:
         print(json.dumps({"stage": str(stage), "pe_audit": pe_audit, "payload_files": len(entries) + 1}, indent=2), flush=True)
         return
-    output = ROOT / "dist" / f"EBSD-Studio-{VERSION}-win-x64-Setup.exe"
+    output = ROOT / "dist" / f"EBSD-Studio-{args.version}-win-x64-Setup.exe"
     pending = output.with_name(output.stem + ".building.exe")
     print(f"Compressing installer ({sum(item['size'] for item in entries) / 1024**2:.1f} MiB payload)…", flush=True)
     max_payload_path = max(len(item["path"]) + 1 for item in entries)
     run([args.nsis, "/V2", f"/DPAYLOAD={stage}", f"/DOUTPUT={pending}", f"/DMAX_PAYLOAD_PATH={max_payload_path}",
-         f"/DDELETE_MANIFEST={delete_manifest}", f"/DAPP_VERSION={VERSION}", ROOT / "desktop/packaging/installer.nsi"])
+         f"/DDELETE_MANIFEST={delete_manifest}", f"/DAPP_VERSION={args.version}", ROOT / "desktop/packaging/installer.nsi"])
     pending.replace(output)
     result = {"installer": str(output), "sha256": sha256(output), "size": output.stat().st_size,
               "stage": str(stage), "payload_files": len(entries) + 1, "payload_bytes": sum(item["size"] for item in entries),
-              "pe_audit": pe_audit, "version": VERSION}
+              "pe_audit": pe_audit, "version": args.version}
     (ROOT / "dist/package-build.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     (output.parent / (output.name + ".sha256")).write_text(result["sha256"] + "  " + output.name + "\n", encoding="ascii")
     print(json.dumps(result, indent=2), flush=True)

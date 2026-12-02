@@ -34,7 +34,7 @@ Qt 先確認 C++ 健康檢查，再啟動 Python；兩者都就緒後才載入�
 
 ## 本機啟動
 
-一般使用者執行 [完整離線安裝程式](../dist/EBSD-Studio-0.1.0-win-x64-Setup.exe)，安裝完成後從開始功能表開啟 **EBSD Studio**。不需要 `.bat`、Python、Node、Qt SDK、Inkscape 或 Docker；詳細資料見 [安裝包說明](INSTALLER.md)。
+一般使用者從 GitHub Releases 下載完整離線安裝程式 `EBSD-Studio-<版本>-win-x64-Setup.exe`，安裝完成後從開始功能表開啟 **EBSD Studio**。版本使用 Asia/Taipei 日期的 CalVer。不需要 `.bat`、Python、Node、Qt SDK、Inkscape 或 Docker；詳細資料見 [安裝包說明](INSTALLER.md)。
 
 以下批次檔僅供原始碼開發環境使用，不是散發給使用者的啟動方式：
 

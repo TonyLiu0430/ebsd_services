@@ -1,10 +1,12 @@
 param(
     [string]$VcpkgRoot = $env:VCPKG_ROOT,
     [string]$QtRoot,
+    [string]$AppVersion,
     [switch]$SkipDependencies
 )
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = Split-Path $PSScriptRoot -Parent
+if (-not $AppVersion) { $AppVersion = & "$PSScriptRoot\get-windows-version.ps1" }
 if (-not $QtRoot) { $QtRoot = Join-Path $ProjectRoot '.tools\Qt\6.8.3\msvc2022_64' }
 if (-not $VcpkgRoot -or -not (Test-Path "$VcpkgRoot\scripts\buildsystems\vcpkg.cmake")) {
     $VcpkgRoot = Join-Path (Split-Path (Split-Path $ProjectRoot -Parent) -Parent) 'vcpkg'
@@ -61,7 +63,7 @@ try {
     Invoke-Checked $Cmake @('--build', 'cpp_backend/build/windows', '--config', 'Release', '--parallel', '4')
     Push-Location frontend
     try { Invoke-Checked 'npm.cmd' @('run', 'generate:desktop') } finally { Pop-Location }
-    Invoke-Checked $Cmake @('-S', 'desktop', '-B', 'desktop/build/windows', '-G', 'Visual Studio 17 2022', '-A', 'x64', "-DCMAKE_PREFIX_PATH=$QtRoot")
+    Invoke-Checked $Cmake @('-S', 'desktop', '-B', 'desktop/build/windows', '-G', 'Visual Studio 17 2022', '-A', 'x64', "-DCMAKE_PREFIX_PATH=$QtRoot", "-DEBSD_APP_VERSION=$AppVersion")
     Invoke-Checked $Cmake @('--build', 'desktop/build/windows', '--config', 'Release', '--parallel', '4')
     Invoke-Checked "$QtRoot\bin\windeployqt.exe" @('--release', '--no-translations', '--no-system-d3d-compiler', '--no-opengl-sw', 'desktop/build/windows/Release/ebsd_desktop.exe')
     Write-Host 'Desktop build complete. Run rundesktop.bat.'

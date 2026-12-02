@@ -15,7 +15,7 @@ int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName("EBSD");
     QCoreApplication::setApplicationName("EBSD Studio");
-    QCoreApplication::setApplicationVersion("0.1.0");
+    QCoreApplication::setApplicationVersion(EBSD_APP_VERSION);
     QCommandLineParser parser;
     parser.setApplicationDescription("EBSD Studio — native Qt host with local analysis services");
     parser.addHelpOption();

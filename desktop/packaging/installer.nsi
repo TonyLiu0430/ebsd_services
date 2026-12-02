@@ -16,7 +16,7 @@ Unicode true
   !error "Specify /DDELETE_MANIFEST=<generated uninstall include>"
 !endif
 !ifndef APP_VERSION
-  !define APP_VERSION "0.1.0"
+  !error "Specify /DAPP_VERSION=YYYY.MM.DD.BUILD"
 !endif
 
 Name "EBSD Studio"
@@ -27,7 +27,7 @@ SetCompressor /SOLID zlib
 SetDatablockOptimize on
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "${APP_VERSION}.0"
+VIProductVersion "${APP_VERSION}"
 VIAddVersionKey /LANG=1033 "ProductName" "EBSD Studio"
 VIAddVersionKey /LANG=1033 "FileDescription" "EBSD Studio offline Windows installer"
 VIAddVersionKey /LANG=1033 "FileVersion" "${APP_VERSION}"

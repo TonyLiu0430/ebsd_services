@@ -18,6 +18,12 @@ jobs:
     name: Build Windows x64 Setup.exe
     runs-on: windows-2022
     timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     defaults:
       run:
         shell: pwsh
@@ -29,6 +35,20 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
+
+      - name: Compute Asia/Taipei CalVer
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # A run's creation time stays fixed when rerun, including across midnight.
+          $CreatedAt = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID" --jq '.created_at'
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to read the workflow run creation time.' }
+          $Timestamp = [DateTimeOffset]::Parse($CreatedAt, [Globalization.CultureInfo]::InvariantCulture)
+          $Version = .\scripts\get-windows-version.ps1 -Timestamp $Timestamp -BuildNumber $env:GITHUB_RUN_NUMBER
+          "version=$Version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=v$Version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "APP_VERSION=$Version" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Set up build Python
         uses: actions/setup-python@v6
@@ -96,7 +116,7 @@ jobs:
 
       - name: Build desktop and backends
         run: |
-          .\scripts\build-windows.ps1 -VcpkgRoot "$env:GITHUB_WORKSPACE\.tools\vcpkg"
+          .\scripts\build-windows.ps1 -VcpkgRoot "$env:GITHUB_WORKSPACE\.tools\vcpkg" -AppVersion $env:APP_VERSION
 
       - name: Build offline installer
         run: |
@@ -107,11 +127,12 @@ jobs:
             Sort-Object { [version]$_.Parent.Parent.Name } -Descending |
             Select-Object -First 1
           if (-not $Crt) { throw 'The x64 Visual C++ redistributable CRT directory is missing.' }
-          .\scripts\package-windows.ps1 -CrtDirectory $Crt.FullName
+          .\scripts\package-windows.ps1 -CrtDirectory $Crt.FullName -AppVersion $env:APP_VERSION
 
       - name: Verify installer output
         run: |
           $Build = Get-Content dist/package-build.json -Raw | ConvertFrom-Json
+          if ($Build.version -ne $env:APP_VERSION) { throw 'The installer version does not match the release version.' }
           if (-not $Build.pe_audit.ok) { throw 'The bundled native dependency audit failed.' }
           $Installer = Get-Item -LiteralPath $Build.installer
           $ActualHash = (Get-FileHash -LiteralPath $Installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -123,6 +144,7 @@ jobs:
           ## Windows installer
           Download **EBSD-Studio-windows-x64** from this run's artifacts and extract the ZIP.
           - Installer: $($Installer.Name)
+          - Version: $env:APP_VERSION (Asia/Taipei)
           - Commit: $env:GITHUB_SHA
           - SHA256: $ActualHash
           - Audited native binaries: $($Build.pe_audit.binaries_checked)
@@ -155,3 +177,49 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
+
+  release:
+    name: Publish Windows release
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      APP_VERSION: ${{ needs.build.outputs.version }}
+      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - name: Download verified installer
+        uses: actions/download-artifact@v4
+        with:
+          name: EBSD-Studio-windows-x64
+          path: dist
+
+      - name: Publish installer to GitHub Releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<EOF
+          Windows x64 offline installer, including Qt, Python, Node and analysis runtimes.
+
+          Version: ${APP_VERSION} (Asia/Taipei date + workflow run number).
+          Source commit: ${GITHUB_SHA}
+
+          Download EBSD-Studio-${APP_VERSION}-win-x64-Setup.exe and run it to install.
+          The matching .sha256 and package-build.json contain the checksum and native dependency audit.
+          EOF
+
+          # Resume the same release on reruns; publish only after all assets upload.
+          if ! gh release view "$RELEASE_TAG" --json url > /dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" \
+              --title "EBSD Studio $APP_VERSION" --notes-file release-notes.md --draft
+          fi
+          gh release upload "$RELEASE_TAG" \
+            "dist/EBSD-Studio-${APP_VERSION}-win-x64-Setup.exe" \
+            "dist/EBSD-Studio-${APP_VERSION}-win-x64-Setup.exe.sha256" \
+            dist/package-build.json --clobber
+          gh release edit "$RELEASE_TAG" --draft=false --latest
+          RELEASE_URL=$(gh release view "$RELEASE_TAG" --json url --jq '.url')
+          printf '## Windows release\n[Download EBSD Studio %s](%s)\n' "$APP_VERSION" "$RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"

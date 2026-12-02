@@ -1,0 +1,157 @@
+name: Build Windows installer
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Windows x64 Setup.exe
+    runs-on: windows-2022
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONUTF8: '1'
+      VCPKG_DISABLE_METRICS: '1'
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\.tools\vcpkg-binary-cache
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up build Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+
+      - name: Set up Node runtime
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24.15.0'
+          architecture: x64
+          package-manager-cache: false
+
+      - name: Install build tools
+        run: |
+          python -m venv .tools
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to create the build tool environment.' }
+          .\.tools\Scripts\python.exe -m pip install -r scripts/windows-tool-requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to install build tools.' }
+
+      - name: Cache Qt SDK
+        id: qt-cache
+        uses: actions/cache@v4
+        with:
+          path: .tools/Qt
+          key: windows-2022-x64-qt-6.8.3-msvc2022-${{ hashFiles('scripts/windows-tool-requirements.txt') }}
+
+      - name: Install Qt SDK
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        run: |
+          .\.tools\Scripts\python.exe -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O .tools/Qt -m qtwebengine qtwebchannel qtpositioning
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to install the Qt SDK.' }
+
+      - name: Check out pinned vcpkg
+        uses: actions/checkout@v6
+        with:
+          repository: microsoft/vcpkg
+          ref: 65be7019941e1401e02daaba0738cab2c8a4a355
+          path: .tools/vcpkg
+          persist-credentials: false
+
+      - name: Cache C++ dependency binaries
+        uses: actions/cache@v4
+        with:
+          path: .tools/vcpkg-binary-cache
+          key: windows-2022-x64-vcpkg-65be7019-${{ hashFiles('cpp_backend/vcpkg.json', 'cpp_backend/vcpkg-configuration.json', 'cpp_backend/vcpkg-triplets/**', 'scripts/windows-tool-requirements.txt') }}
+          restore-keys: |
+            windows-2022-x64-vcpkg-65be7019-
+
+      - name: Bootstrap vcpkg
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          & .\.tools\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to bootstrap vcpkg.' }
+
+      - name: Install Cairo runtime from Inkscape
+        run: |
+          choco install inkscape --version=1.4.2 --yes --no-progress --source=https://community.chocolatey.org/api/v2/
+          if ($LASTEXITCODE -notin @(0, 1641, 3010)) { throw 'Failed to install Inkscape.' }
+          if (-not (Test-Path 'C:\Program Files\Inkscape\bin\libcairo-2.dll')) {
+            throw 'The Inkscape Cairo runtime is missing.'
+          }
+          exit 0
+
+      - name: Build desktop and backends
+        run: |
+          .\scripts\build-windows.ps1 -VcpkgRoot "$env:GITHUB_WORKSPACE\.tools\vcpkg"
+
+      - name: Build offline installer
+        run: |
+          $VsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $VsRoot = & $VsWhere -latest -products * -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $VsRoot) { throw 'Visual Studio 2022 C++ tools are missing.' }
+          $Crt = Get-ChildItem -Path "$VsRoot\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory |
+            Sort-Object { [version]$_.Parent.Parent.Name } -Descending |
+            Select-Object -First 1
+          if (-not $Crt) { throw 'The x64 Visual C++ redistributable CRT directory is missing.' }
+          .\scripts\package-windows.ps1 -CrtDirectory $Crt.FullName
+
+      - name: Verify installer output
+        run: |
+          $Build = Get-Content dist/package-build.json -Raw | ConvertFrom-Json
+          if (-not $Build.pe_audit.ok) { throw 'The bundled native dependency audit failed.' }
+          $Installer = Get-Item -LiteralPath $Build.installer
+          $ActualHash = (Get-FileHash -LiteralPath $Installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $Checksum = Get-Content -LiteralPath ($Installer.FullName + '.sha256') -Raw
+          if ($ActualHash -ne $Build.sha256 -or $Checksum.Trim() -ne "$ActualHash  $($Installer.Name)") {
+            throw 'The installer SHA256 does not match its build metadata and checksum file.'
+          }
+          @"
+          ## Windows installer
+          Download **EBSD-Studio-windows-x64** from this run's artifacts and extract the ZIP.
+          - Installer: $($Installer.Name)
+          - Commit: $env:GITHUB_SHA
+          - SHA256: $ActualHash
+          - Audited native binaries: $($Build.pe_audit.binaries_checked)
+          "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: EBSD-Studio-windows-x64
+          path: |
+            dist/*-Setup.exe
+            dist/*-Setup.exe.sha256
+            dist/package-build.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload build failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-failure-logs
+          path: |
+            cpp_backend/build/windows/CMakeFiles/CMakeConfigureLog.yaml
+            cpp_backend/build/windows/vcpkg-manifest-install.log
+            desktop/build/*/CMakeFiles/CMakeConfigureLog.yaml
+            .tools/vcpkg/buildtrees/**/*.log
+            aqtinstall.log
+            dist/stage-*/EBSD Studio/runtime/pe-audit.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,6 +1,6 @@
 {
   "dependencies": [
-    "cpp-httplib",
+    { "name": "cpp-httplib", "default-features": false },
     "ebsdlib",
     "nlohmann-json",
     "stduuid"

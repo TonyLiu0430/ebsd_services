@@ -18,6 +18,11 @@ app.include_router(reports_router)
 app.include_router(analysis_router)
 
 
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "ebsd-python"}
+
+
 @app.on_event("startup")
 def startup() -> None:
     validate_auth_config()

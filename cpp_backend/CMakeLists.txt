@@ -1,10 +1,10 @@
-cmake_minimum_required(VERSION 3.11)
+cmake_minimum_required(VERSION 3.21)
 
 project(ebsd_cpp_backend)
 
 include(CTest)
 
-# avoid windows SDK minmax conflict             
+# avoid windows SDK minmax conflict
 add_compile_definitions(NOMINMAX)
 
 
@@ -13,7 +13,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED True)
 
 
 
-set(EbsdLib_DIR "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/share/EbsdLib")
+# Let the toolchain / CMAKE_PREFIX_PATH locate EbsdLib on each platform.
 find_package(EbsdLib REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(httplib CONFIG REQUIRED)
@@ -25,7 +25,7 @@ file(GLOB_RECURSE HEADERS "include/*.h" "include/*.hpp")
 file(GLOB_RECURSE SOURCES "src/*.cpp")
 
 if (MSVC)
-    add_compile_options(/DEBUG /utf-8)
+    add_compile_options(/utf-8)
 endif()
 
 

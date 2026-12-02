@@ -1,5 +1,7 @@
 # EBSD 分析與自動化報表系統
 
+Windows 桌面版：執行 `dist/EBSD-Studio-0.1.0-win-x64-Setup.exe` 安裝，所有 runtime 內附。之後從開始功能表開啟 **EBSD Studio**，不需要批次檔。詳見 [安裝包說明](desktop/INSTALLER.md) 與 [Qt 路線評估](desktop/README.md)。原有 Docker 部署入口仍為 `rundocker.bat`。
+
 本系統用於集中保存 EBSD 掃描資料、查看各位置的分析結果，並輸出 PowerPoint 報表。系統可在一台主機上執行，其他電腦透過瀏覽器連線使用。
 
 使用者不需要安裝 Docker、Python 或其他開發工具，只需使用 Chrome、Edge 等現代瀏覽器開啟已部署的系統網址。

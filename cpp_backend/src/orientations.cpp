@@ -111,7 +111,6 @@ std::tuple<double, double, double> Orientations_finder::ratio(double misorientat
     double area011 = 0.0;
     double area111 = 0.0;
     double totalArea = 0.0;
-    double acceptedArea = 0.0;
 
     for(const auto& g : grains) {
 
@@ -141,7 +140,6 @@ std::tuple<double, double, double> Orientations_finder::ratio(double misorientat
         }
 
         if(bestAngle <= misorientation_threshold) {
-            acceptedArea += w;
             if(bestFamily == 0){
                 area001 += w;
             }
@@ -157,10 +155,8 @@ std::tuple<double, double, double> Orientations_finder::ratio(double misorientat
     if(totalArea <= 0.0) {
         throw std::runtime_error("Orientations_finder::ratio: totalArea is zero");
     }
-    if(acceptedArea <= 0.0) {
-        throw std::runtime_error("No grain orientations within the misorientation threshold");
-    }
-
+    // A valid scan may have no orientation in any requested family cone.
+    // Its ratios are zero; only a zero denominator is an invalid input.
     return {area001 / totalArea, area011 / totalArea, area111 / totalArea};
 }
 
@@ -175,7 +171,6 @@ std::tuple<double, double, double> Orientations_finder_by_pixel::ratio(double mi
     double area011 = 0.0;
     double area111 = 0.0;
     double totalArea = 0.0;
-    double acceptedArea = 0.0;
 
     for(int i = 0; i < Xdim * Ydim; i++) {
         if(phase[i] == 0) continue; // noindex
@@ -206,7 +201,6 @@ std::tuple<double, double, double> Orientations_finder_by_pixel::ratio(double mi
         }
 
         if(bestAngle <= misorientation_threshold) {
-            acceptedArea += w;
             if(bestFamily == 0){
                 area001 += w;
             }
@@ -222,9 +216,5 @@ std::tuple<double, double, double> Orientations_finder_by_pixel::ratio(double mi
     if(totalArea <= 0.0) {
         throw std::runtime_error("Orientations_finder::ratio: totalArea is zero");
     }
-    if(acceptedArea <= 0.0) {
-        throw std::runtime_error("No grain orientations within the misorientation threshold");
-    }
-
     return {area001 / totalArea, area011 / totalArea, area111 / totalArea};
 }

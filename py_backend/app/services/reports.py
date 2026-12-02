@@ -5,6 +5,7 @@ import os
 import pathlib
 import shutil
 import threading
+import tempfile
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -17,14 +18,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 
-from app.analysis.figures import RawRgbMap, generate_python_scan_figures
+from app.analysis.image_types import RawRgbMap
 from app.analysis.service import compute_analysis
 from app.db.store import SessionLocal, UserEbsdPair, get_db
 from app.integrations.cpp import (
     cpp_band_contrast_map, cpp_features, cpp_inverse_pole_figure, cpp_ipf_legend,
     cpp_ipf_map, cpp_pair_ipf_legend, cpp_pole_figure, cpp_scale_bar,
 )
-from app.reports.presentation import build_pptx_report
 from app.schemas import ReportPptRequest
 from app.services.auth import current_user
 from app.services.ebsd import (
@@ -34,7 +34,19 @@ from app.services.ebsd import (
 )
 
 
-PPT_JOB_DIR = pathlib.Path(os.getenv("PPT_JOB_DIR", "/tmp/ebsd-ppt-jobs"))
+def generate_python_scan_figures(**kwargs):
+    # Scientific libraries are loaded by the report worker, so opening the
+    # desktop library/login does not wait for DefDAP, orix and Matplotlib.
+    from app.analysis.figures import generate_python_scan_figures as generate
+    return generate(**kwargs)
+
+
+def build_pptx_report(**kwargs):
+    from app.reports.presentation import build_pptx_report as build
+    return build(**kwargs)
+
+
+PPT_JOB_DIR = pathlib.Path(os.getenv("PPT_JOB_DIR", str(pathlib.Path(tempfile.gettempdir()) / "ebsd-ppt-jobs")))
 PPT_JOB_TTL_SECONDS = int(os.getenv("PPT_JOB_TTL_SECONDS", "1800"))
 PPT_JOB_CLEANUP_INTERVAL_SECONDS = int(os.getenv("PPT_JOB_CLEANUP_INTERVAL_SECONDS", "60"))
 PPTX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -368,6 +380,7 @@ def build_ppt_report_context(
                 cpr_content=row.pair.cpr_file.content,
                 min_grain_size=requested_min_size,
                 orientation_family=str(features.get("orientation_family", "cubic")),
+                file_extension=getattr(row.pair.cpr_file, "extension", ".cpr"),
             )
             python_images = {
                 name: cpp_scale_bar(image) if isinstance(image, RawRgbMap) else image
@@ -375,7 +388,8 @@ def build_ppt_report_context(
             }
             scan_report_images[position] = {
                 **python_images,
-                "band_contrast": cpp_band_contrast_map(row),
+                "band_contrast": python_images["quality_map"] if "quality_map" in python_images else cpp_band_contrast_map(row),
+                "quality_label": "Image quality (IQ)" if "quality_map" in python_images else "Band contrast",
                 "pole_figure": cpp_pole_figure(row),
                 "inverse_pole_figure": cpp_inverse_pole_figure(row),
                 "ipf_maps": {

@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import math
+import os
 import re
 import statistics
 import subprocess
@@ -656,9 +657,10 @@ def _shared_charts(
     )
     try:
         process = subprocess.run(
-            ["node", str(SHARED_CHART_RENDERER)],
+            [os.getenv("EBSD_NODE_EXECUTABLE", "node"), str(SHARED_CHART_RENDERER)],
             input=request,
             text=True,
+            encoding="utf-8",
             capture_output=True,
             check=True,
             timeout=20,
@@ -757,7 +759,7 @@ def _add_scan_point_pages(
 
         overview = deck.add_slide("", kind="generic")
         _set_scan_title(deck, overview, sample, position, position in overridden)
-        _add_captioned_picture(overview, "Band contrast", images.get("band_contrast"), 0.45, 0.65, 3.55, 2.45)
+        _add_captioned_picture(overview, images.get("quality_label", "Band contrast"), images.get("band_contrast"), 0.45, 0.65, 3.55, 2.45)
         _add_captioned_picture(overview, "Grain size (D)", images.get("grain_map"), 4.10, 0.65, 3.55, 2.45)
         grains = _finite(item.get("grains"))
         histogram_edges = _histogram_edges(grains, histogram_settings)

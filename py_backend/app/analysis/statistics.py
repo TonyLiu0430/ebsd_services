@@ -1,9 +1,8 @@
 import statistics
 from typing import List
-from scipy.stats import wasserstein_distance # type: ignore
-import numpy as np
 
 def Overall_distribution_analysis(golden: List[float], sample: List[float]) -> float:
+    from scipy.stats import wasserstein_distance
     return float(wasserstein_distance(golden, sample)) / statistics.mean(golden)
 
 def mean_compare(golden: List[float], sample: List[float]) -> float:
@@ -29,4 +28,5 @@ def numeric_compare(golden: float, sample: float) -> float:
     return (sample - golden) / golden
 
 def percentiles(n: int, a: List[float]) -> float:
+    import numpy as np
     return float(np.percentile(a, n)) # type: ignore

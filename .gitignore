@@ -28,6 +28,12 @@ temp_data/
 # chore
 .codex
 
+# Local Windows toolchains, runtime data and test evidence
+.tools/
+.runtime/
+aqtinstall.log
+*.db
+
 # Generated PPT render images
 py_backend/ppt_render/
 

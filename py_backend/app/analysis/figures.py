@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import math
 import tempfile
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -13,6 +12,7 @@ from matplotlib.colors import LinearSegmentedColormap
 from orix.crystal_map import Phase
 from orix.quaternion import Orientation, symmetry
 from orix.vector import Miller, Vector3d
+from app.analysis.image_types import RawRgbMap
 
 
 CHANNEL5_DENSITY_CMAP = LinearSegmentedColormap.from_list(
@@ -32,15 +32,6 @@ PREFERRED_COLORS = np.asarray(
     ),
     dtype=float,
 )
-
-
-@dataclass(frozen=True)
-class RawRgbMap:
-    pixels: bytes
-    width: int
-    height: int
-    x_step_um: float
-    map_name: str
 
 
 def _raw_rgb_map(rgb: np.ndarray, step_size: float, map_name: str) -> RawRgbMap:
@@ -352,19 +343,91 @@ def _preferred_orientation_map(
     return _raw_rgb_map(rgb, float(ebsd_map.step_size), map_name)
 
 
+def _load_scan_map(base: Path, crc_content: bytes, cpr_content: bytes, file_extension: str) -> ebsd.Map:
+    extension = file_extension.lower()
+    if extension == ".cpr":
+        base.with_suffix(".crc").write_bytes(crc_content)
+        base.with_suffix(".cpr").write_bytes(cpr_content)
+        return ebsd.Map(str(base), data_type="OxfordBinary")
+    if extension == ".ctf":
+        base.with_suffix(extension).write_bytes(cpr_content)
+        return ebsd.Map(str(base.with_suffix(extension)), data_type="OxfordText")
+    if extension != ".ang":
+        raise ValueError(f"Unsupported scan format: {extension}")
+
+    from defdap.file_readers import EdaxAngLoader
+    path = base.with_suffix(".ang")
+    path.write_bytes(cpr_content)
+    # DefDAP 1.1.2's ANG loader supplies 8 usecols for 7 dtype fields, adds
+    # one to the phase IDs and rotates phi1. Read its documented ANG columns
+    # directly to keep the phase IDs and Euler frame used by our C++ reader.
+    phases = []
+    phase_lines = []
+    metadata = {}
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        if not line.startswith("#"):
+            break
+        value = line[1:].strip()
+        parts = value.split()
+        if not parts:
+            if phase_lines:
+                phases.append(EdaxAngLoader.parse_phase(phase_lines))
+                phase_lines = []
+            continue
+        key = parts[0].rstrip(":")
+        if key in {"MaterialName", "Symmetry", "LatticeConstants"}:
+            phase_lines.append(value)
+        elif key in {"GRID", "XSTEP", "YSTEP", "NCOLS_ODD", "NCOLS_EVEN", "NROWS"}:
+            metadata[key] = parts[-1]
+    if phase_lines:
+        phases.append(EdaxAngLoader.parse_phase(phase_lines))
+    if metadata.get("GRID") != "SqrGrid" or metadata["NCOLS_ODD"] != metadata["NCOLS_EVEN"]:
+        raise ValueError("Only square-grid ANG scans are supported")
+    if not math.isclose(float(metadata["XSTEP"]), float(metadata["YSTEP"])):
+        raise ValueError("Python report figures require equal X and Y step sizes")
+    shape = (int(metadata["NROWS"]), int(metadata["NCOLS_ODD"]))
+    columns = np.loadtxt(path, comments="#", usecols=(0, 1, 2, 5, 6, 7), ndmin=2)
+    if len(columns) != shape[0] * shape[1]:
+        raise ValueError("ANG point count does not match its grid dimensions")
+    phase = columns[:, 5].astype(int).reshape(shape)
+    phase[columns[:, 4].reshape(shape) < 0] = 0
+    eulers = columns[:, :3].T.reshape((3,) + shape)
+    iq = columns[:, 3].reshape(shape)
+    payload = {
+        "phases": phases,
+        "step_size": float(metadata["XSTEP"]),
+        "phase": phase,
+        "euler_angle": eulers,
+        # This field is used only as a grayscale background. The exported
+        # quality image is explicitly labelled IQ, never band contrast.
+        "band_contrast": iq,
+    }
+    # Its base Map constructor also coerces every argument to Path, including
+    # PythonDict inputs. Adapt load_data without patching the installed package.
+    class ArrayMap(ebsd.Map):
+        def load_data(self, file_name, data_type=None):
+            from defdap.file_readers import PythonDictLoader
+            loader = PythonDictLoader()
+            loader.load(payload)
+            self.shape = loader.loaded_metadata["shape"]
+            self.step_size = loader.loaded_metadata["step_size"]
+            self.phases = loader.loaded_metadata["phases"]
+            self.data.update(loader.loaded_data)
+    return ArrayMap(str(path), data_type="PythonDict")
+
+
 def generate_python_scan_figures(
     *,
     crc_content: bytes,
     cpr_content: bytes,
     min_grain_size: int,
     orientation_family: str,
+    file_extension: str = ".cpr",
 ) -> Dict[str, Any]:
     family = "hcp" if str(orientation_family).lower() == "hcp" else "cubic"
     with tempfile.TemporaryDirectory(prefix="ebsd-python-figures-") as temporary_dir:
         base = Path(temporary_dir) / "scan"
-        base.with_suffix(".crc").write_bytes(crc_content)
-        base.with_suffix(".cpr").write_bytes(cpr_content)
-        ebsd_map = ebsd.Map(str(base), data_type="OxfordBinary")
+        ebsd_map = _load_scan_map(base, crc_content, cpr_content, file_extension)
 
         point_group, phase = _orix_phase(ebsd_map, family)
         orientations, valid = _orientations(ebsd_map, point_group)
@@ -374,7 +437,7 @@ def generate_python_scan_figures(
         kam_map, kam_values = _kam_figure(ebsd_map, valid)
         gos_map, gos_values, grain_means = _gos_figure(ebsd_map, orientations, valid, grains)
         csl_map, csl_summary = _csl_figure(ebsd_map, grains, grain_means)
-        return {
+        figures = {
             "grain_map": grain_map,
             "grain_boundaries": grain_boundaries,
             "kam_map": kam_map,
@@ -390,3 +453,7 @@ def generate_python_scan_figures(
                 ebsd_map, orientations, valid, family_vectors, 15.0, "POR15"
             ),
         }
+        if file_extension.lower() == ".ang":
+            band = _normalised_band_contrast(ebsd_map)
+            figures["quality_map"] = _raw_rgb_map(np.repeat(band[..., None], 3, axis=2), float(ebsd_map.step_size), "IQ")
+        return figures

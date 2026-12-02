@@ -1,0 +1,49 @@
+EBSD Studio - bundled runtime notices
+====================================
+
+This installation includes unmodified redistributable runtimes and libraries.
+The application Python sources are in py_backend/app. The shared chart sources
+are in shared/charts. This notice does not assign a new license to project code.
+
+Python: runtime/python/LICENSE.txt; dependency licenses and source metadata are
+retained in runtime/python/Lib/site-packages/*.dist-info (including licenses/).
+The exact dependency versions are recorded in python-uv.lock.
+CPython standalone runtime: https://github.com/astral-sh/python-build-standalone
+CPython source: https://github.com/python/cpython/tree/v3.9.24
+
+Qt: dynamically linked, unmodified Qt 6.8.3 libraries and WebEngine resources.
+License texts, the SDK SBOMs and the Qt WebEngine third-party listing are in
+this directory. notice-sources.json records the notice download URLs.
+Qt sources/build instructions:
+https://download.qt.io/archive/qt/6.8/6.8.3/single/
+https://doc.qt.io/qt-6.8/build-sources.html
+https://doc.qt.io/qt-6.8/windows-building.html
+Compatible replacement Qt DLLs/plugins/resources may be installed alongside
+EBSD Studio.exe. No static Qt linking or modifications to Qt were performed.
+
+Node: see Node-LICENSE.txt for Node and its bundled third-party components.
+https://github.com/nodejs/node
+
+C++ dependencies: individual copyright notices are in C++/. The exact registry
+commits/dependencies are in cpp-vcpkg-configuration.json and cpp-vcpkg.json.
+https://github.com/BlueQuartzSoftware/EbsdLib
+https://github.com/microsoft/vcpkg
+MSVC CRT: unmodified x64 redistributable DLLs supplied with Visual Studio 2022.
+https://learn.microsoft.com/visualstudio/releases/2022/redistribution
+
+Cairo: the Cairo/font rendering DLL closure is copied without modification
+from the installed Inkscape binary distribution; Inkscape itself is not shipped.
+See runtime/manifest.json for the actual DLL list. The upstream projects include
+Cairo, Pixman, FreeType, Fontconfig, HarfBuzz, Expat, libpng, zlib, and the GCC
+runtime libraries. Corresponding source/rebuild resources:
+https://gitlab.com/inkscape/inkscape/-/wikis/Installing-Inkscape
+https://packages.msys2.org/
+https://www.cairographics.org/
+https://www.freetype.org/
+https://www.freedesktop.org/wiki/Software/fontconfig/
+
+NSIS: this offline installer's stub/uninstaller is covered by NSIS-COPYING.txt.
+https://nsis.sourceforge.io/
+
+The package does not download application runtimes during installation or
+startup. Windows system libraries and fonts remain supplied by Windows.
